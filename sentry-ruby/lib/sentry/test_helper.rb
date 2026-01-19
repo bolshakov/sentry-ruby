@@ -21,7 +21,7 @@ module Sentry
     # @return [void]
     def setup_sentry_test(&block)
       raise "please make sure the SDK is initialized for testing" unless Sentry.initialized?
-      dummy_config = Sentry.configuration.dup
+      dummy_config = sentry_configuration.dup
       # configure dummy DSN, so the events will not be sent to the actual service
       dummy_config.dsn = DUMMY_DSN
       # set transport to DummyTransport, so we can easily intercept the captured events
@@ -39,11 +39,23 @@ module Sentry
 
       # the base layer's client should already use the dummy config so nothing will be sent by accident
       base_client = Sentry::Client.new(dummy_config)
-      Sentry.get_current_hub.bind_client(base_client)
+      sentry_hub.bind_client(base_client)
       # create a new layer so mutations made to the testing scope or configuration could be simply popped later
-      Sentry.get_current_hub.push_scope
+      sentry_hub.push_scope
       test_client = Sentry::Client.new(dummy_config.dup)
-      Sentry.get_current_hub.bind_client(test_client)
+      sentry_hub.bind_client(test_client)
+    end
+
+    def sentry_hub
+      Sentry.get_current_hub
+    end
+
+    def sentry_client
+      sentry_hub.current_client
+    end
+
+    def sentry_configuration
+      sentry_client.configuration
     end
 
     # Clears all stored events and envelopes.
@@ -57,8 +69,8 @@ module Sentry
       # pop testing layer created by `setup_sentry_test`
       # but keep the base layer to avoid nil-pointer errors
       # TODO: find a way to notify users if they somehow popped the test layer before calling this method
-      if Sentry.get_current_hub.instance_variable_get(:@stack).size > 1
-        Sentry.get_current_hub.pop_scope
+      if sentry_hub.instance_variable_get(:@stack).size > 1
+        sentry_hub.pop_scope
       end
       Sentry::Scope.global_event_processors.clear
     end
@@ -68,7 +80,7 @@ module Sentry
 
       sentry_transport.clear if sentry_transport.respond_to?(:clear)
 
-      if Sentry.configuration.enable_logs && sentry_logger.respond_to?(:clear)
+      if sentry_configuration.enable_logs && sentry_logger.respond_to?(:clear)
         sentry_logger.clear
       end
     end
@@ -80,7 +92,7 @@ module Sentry
 
     # @return [Transport]
     def sentry_transport
-      Sentry.get_current_client.transport
+      sentry_client.transport
     end
 
     # Returns the captured event objects.
